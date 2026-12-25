@@ -212,14 +212,32 @@ final class ConfigDelayedMerge extends AbstractConfigValue implements Unmergeabl
         } else {
             // generate a new merge stack from only the remaining items
             AbstractConfigValue merged = null;
+            int count = 0;
             for (AbstractConfigValue v : subStack) {
                 if (merged == null)
                     merged = v;
+                else if (merged instanceof Unmergeable)
+                    return delayMergeAll(merged, subStack.subList(count, subStack.size()));
                 else
                     merged = merged.withFallback(v);
+                count += 1;
             }
             return merged;
         }
+    }
+
+    // Same result as calling withFallback() for each value in turn, but the
+    // origins are merged once instead of again for every value added.
+    private static AbstractConfigValue delayMergeAll(AbstractConfigValue unmergeable,
+            List<AbstractConfigValue> fallbacks) {
+        List<AbstractConfigValue> newStack = new ArrayList<AbstractConfigValue>(
+                ((Unmergeable) unmergeable).unmergedValues());
+        for (AbstractConfigValue v : fallbacks) {
+            if (stackIgnoresFallbacks(newStack))
+                break;
+            newStack.add(v);
+        }
+        return unmergeable.constructDelayedMerge(AbstractConfigObject.mergeOrigins(newStack), newStack);
     }
 
     @Override

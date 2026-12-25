@@ -16,6 +16,7 @@ import com.typesafe.config.ConfigValueType
 import com.typesafe.config.ConfigRenderOptions
 import com.typesafe.config.ConfigValueFactory
 import com.typesafe.config.ConfigFactory
+import com.typesafe.config.ConfigParseOptions
 
 class ConfigValueTest extends TestUtils {
 
@@ -414,6 +415,25 @@ class ConfigValueTest extends TestUtils {
         val s2 = subst("bar")
         val a = new ConfigDelayedMerge(fakeOrigin(), List[AbstractConfigValue](s1, s2).asJava)
         checkNotSerializable(a)
+    }
+
+    @Test
+    def delayedMergeRemainderMatchesRepeatedWithFallback() {
+        val pieces = Seq("${?k} [1]", "${x}", "{ a : 1 }", "{ b : ${?x} }", "[${?x}]", "{}", "[2]").zipWithIndex map {
+            case (hocon, i) =>
+                val options = ConfigParseOptions.defaults().setOriginDescription("file" + i)
+                ConfigFactory.parseString("# comment " + i + "\nk : " + hocon, options).root
+                    .get("k").asInstanceOf[AbstractConfigValue]
+        }
+
+        for (a <- pieces; b <- pieces; c <- pieces; d <- pieces) {
+            val stack = List(a, b, c, d)
+            val expected = stack.reduceLeft((merged, v) => merged.withFallback(v))
+            val remainder = ConfigDelayedMerge.makeReplacement(null, (subst("skipped") :: stack).asJava, 1)
+            assertEquals(expected, remainder)
+            assertEquals(expected.origin, remainder.origin)
+            assertEquals(expected.origin.comments, remainder.origin.comments)
+        }
     }
 
     @Test
